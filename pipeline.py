@@ -13,12 +13,34 @@ bg_mean = joblib.load(f"{MODEL_DIR}/background_mean.pkl")
 NAMES = np.array(tfidf.get_feature_names_out())
 
 # GeoLite database is optional: without it the geo part is simply skipped
+import os, io, tarfile
+
+def _find_geo_db():
+    hits = glob.glob("geo/**/GeoLite2-City.mmdb", recursive=True)
+    if hits:
+        return hits[0]                      # local computer: the file is already there
+    try:                                    # Streamlit Cloud: download it using the key in Secrets
+        import requests, streamlit as st
+        auth = (str(st.secrets["MAXMIND_ACCOUNT_ID"]), st.secrets["MAXMIND_LICENSE_KEY"])
+        r = requests.get("https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz",
+                         auth=auth, timeout=120)
+        r.raise_for_status()
+        os.makedirs("geo", exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(r.content), mode="r:gz") as t:
+            for m in t.getmembers():
+                if m.name.endswith("GeoLite2-City.mmdb"):
+                    m.name = "GeoLite2-City.mmdb"      # save flat, ignore the folder inside the archive
+                    t.extract(m, "geo")
+        return "geo/GeoLite2-City.mmdb"
+    except Exception:
+        return None
+
 _geo_reader = None
 try:
     import geoip2.database, geoip2.errors
-    _hits = glob.glob("geo/**/GeoLite2-City.mmdb", recursive=True)
-    if _hits:
-        _geo_reader = geoip2.database.Reader(_hits[0])
+    _path = _find_geo_db()
+    if _path:
+        _geo_reader = geoip2.database.Reader(_path)
 except Exception:
     _geo_reader = None
 
